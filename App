@@ -1,0 +1,90 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><title>INWI Gaming Optimizer</title>
+<style>
+:root{color-scheme:dark;--p:#15181c;--l:#272c33;--t:#eef2f5;--m:#929ca8;--g:#35e58a;--b:#3da5ff;--y:#ffc44d;--r:#ff5d6c}
+*{box-sizing:border-box}body{margin:0;background:#000;color:var(--t);font:16px/1.45 -apple-system,sans-serif;padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 24px);max-width:520px;margin:auto}
+h1{font-size:21px;font-style:italic;font-weight:900;margin:0}h2{font-size:17px;margin:0 0 8px}p{margin:6px 0}small,.m{color:var(--m)}
+.c{background:var(--p);border:1px solid var(--l);border-radius:14px;padding:14px;margin:12px 0}
+button,select,a.btn{font:700 15px -apple-system,sans-serif;min-height:48px;border-radius:12px;border:1px solid var(--l);background:var(--p);color:var(--t);padding:10px;width:100%;display:block;text-align:center;text-decoration:none;margin:6px 0}
+button.main{background:linear-gradient(90deg,var(--g),var(--b));color:#000;border:0;font-size:17px}button:disabled{opacity:.45}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid button{margin:0}
+.big{font-size:54px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.1}
+.st{display:flex;justify-content:space-between;border-top:1px solid var(--l);padding:7px 0}
+canvas{width:100%;height:110px}#dot{display:inline-block;width:10px;height:10px;border-radius:5px;background:var(--g);margin-right:6px}
+.busy #dot{animation:k .7s infinite alternate}@keyframes k{to{opacity:.2}}
+.bad{border-left:4px solid var(--r)}.warn{border-left:4px solid var(--y)}.ok{border-left:4px solid var(--g)}li{margin:5px 0}
+</style></head><body>
+<h1>INWI GAMING OPTIMIZER</h1>
+<p class="m"><span id="dot"></span><span id="status">Ready</span></p>
+<div class="c"><small>Web latency to Cloudflare (measured)</small><div class="big" id="live">--</div><canvas id="g" width="600" height="220"></canvas>
+<label><small>Where are you testing?</small><select id="where"><option>My usual gaming spot</option><option>Next to the router</option><option>Mobile data (WiFi off)</option></select></label></div>
+<button class="main" data-a="scan">SCAN MY WIFI</button>
+<div class="grid"><button data-a="fix">FIX NETWORK PROBLEMS</button><button data-a="game">GAMING OPTIMIZER</button><button data-a="dns">DNS TEST</button><button data-a="speed">SPEED TEST</button><button data-a="history">NETWORK HISTORY</button><button data-a="router">ROUTER SETTINGS GUIDE</button></div>
+<div id="out" aria-live="polite"></div>
+<script>
+const $=id=>document.getElementById(id),sleep=ms=>new Promise(r=>setTimeout(r,ms)),CF='https://speed.cloudflare.com/';
+let busy=false,monitor=false,last=null,mem=[];
+const load=()=>{try{return JSON.parse(localStorage.getItem('inwi'))||mem}catch(e){return mem}};
+const save=x=>{mem=[...load(),x].slice(-60);try{localStorage.setItem('inwi',JSON.stringify(mem))}catch(e){}};
+const card=(h,b,c='')=>`<div class="c ${c}"><h2>${h}</h2>${b}</div>`,row=(a,b)=>`<div class="st"><span>${a}</span><b>${b}</b></div>`,ol=a=>'<ol>'+a.map(x=>`<li>${x}</li>`).join('')+'</ol>';
+const show=h=>{$('out').innerHTML=h;$('out').scrollIntoView({behavior:'smooth'})};
+const state=s=>$('status').textContent=s;
+async function timed(url,opt={},ms=4000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms),s=performance.now();
+ try{const r=await fetch(url,{cache:'no-store',signal:c.signal,...opt});if(!r.ok)throw Error('HTTP '+r.status);await r.arrayBuffer();return performance.now()-s}finally{clearTimeout(t)}}
+const ping=()=>timed(CF+'__down?bytes=0&r='+Math.random()).catch(()=>null);
+function draw(a,id='g',col='#35e58a'){const c=$(id),x=c.getContext('2d');x.clearRect(0,0,600,220);const max=Math.max(100,...a.filter(v=>v!=null));
+ x.fillStyle='#929ca8';x.font='22px sans-serif';x.fillText(Math.round(max)+' ms',0,22);x.strokeStyle=col;x.lineWidth=4;x.beginPath();let pen=false;
+ a.forEach((v,i)=>{const px=i*600/Math.max(1,a.length-1);if(v==null){x.fillStyle='#ff5d6c';x.fillRect(px-3,0,6,220);pen=false;return}const py=215-v/max*185;pen?x.lineTo(px,py):x.moveTo(px,py);pen=true});x.stroke()}
+function stats(a){const v=a.filter(x=>x!=null),s=[...v].sort((a,b)=>a-b),med=s.length?s[Math.floor(s.length/2)]:null;let j=0,n=0,drops=0,run=0;
+ for(let i=1;i<a.length;i++)if(a[i]!=null&&a[i-1]!=null){j+=Math.abs(a[i]-a[i-1]);n++}
+ a.forEach(x=>{if(x==null){if(++run==2)drops++}else run=0});
+ return{med,jit:n?j/n:null,fail:100*(a.length-v.length)/a.length,spikes:v.filter(x=>x>Math.max(med*2,med+60)).length,max:s.at(-1)??null,drops,n:a.length}}
+const f=(v,u=' ms')=>v==null?'no data':Math.round(v)+u;
+async function sample(count){const a=[];let hidden=false;const h=()=>{if(document.hidden)hidden=true};document.addEventListener('visibilitychange',h);
+ await ping();for(let i=0;i<count&&!document.hidden;i++){const v=await ping();a.push(v);$('live').textContent=v==null?'fail':Math.round(v)+' ms';draw(a);state(`Testing ${i+1}/${count}`);await sleep(400)}
+ document.removeEventListener('visibilitychange',h);if(hidden||a.length<count)throw Error('Test stopped because Safari left the screen. Keep this page open and run it again.');return a}
+const table=s=>row('Median latency',f(s.med))+row('Jitter',f(s.jit))+row('Highest',f(s.max))+row('Spikes',s.spikes)+row('Failed requests',s.fail.toFixed(1)+'%')+row('Interruptions (2+ failures in a row)',s.drops);
+const DNS={Cloudflare:'https://cloudflare-dns.com/dns-query',Google:'https://dns.google/resolve'};
+async function dnsTest(){const o={};for(const[k,u]of Object.entries(DNS)){const a=[];let fail=0;for(let i=0;i<6;i++){state('DNS '+k);try{const t=await timed(`${u}?name=${['google.com','garena.com','inwi.ma'][i%3]}&type=A`,{headers:{accept:'application/dns-json'}});if(i)a.push(t)}catch(e){fail++}}o[k]={med:stats(a.length?a:[null]).med,fail}}return o}
+const dnsHtml=o=>card('DNS over HTTPS response',Object.entries(o).map(([k,v])=>row(k,f(v.med)+(v.fail?`, ${v.fail}/6 failed`:''))).join('')+'<small>This times encrypted DNS services from Safari. It does not test the DNS your iPhone or router is using now. DNS affects connecting and loading, not ping during a match.</small>');
+function issues(s,d){const L=[],add=(p,h,why,steps)=>L.push({p,h,why,steps});
+ if(s.med==null){add(0,'No internet response','Every request failed. The WiFi, router, Inwi line, or a blocker of the test server could be the cause.',['Open the gateway page from the Router guide. If it loads, WiFi to the router works.','Restart the router: off for 30 seconds, then on.','Turn off VPN and content blockers, then retest.','If the gateway loads but nothing else does, contact Inwi.']);return L}
+ if(s.fail>1||s.drops)add(1,'Failing requests or disconnections',`${s.fail.toFixed(1)}% of requests failed. This suggests an unstable link but is not a true packet loss figure.`,['Compare a test next to the router with one at your usual spot.','On iPhone: Settings > Wi-Fi > ⓘ next to your network. Turn Low Data Mode off.','Restart router and iPhone.','If it also fails next to the router, check cables and report the drops to Inwi.']);
+ if(s.jit>15||s.spikes>s.n*.05)add(2,'Unstable latency',`Jitter ${f(s.jit)}, ${s.spikes} spikes. Likely sources are weak signal, a busy channel or other devices using the connection.`,['Pause downloads, streaming and iCloud Photos sync on all devices.','Move closer to the router with fewer walls between.','Try another 5GHz channel (see Router guide).','Retest after each single change.']);
+ if(s.med>100)add(3,'High latency',`Median ${f(s.med)} to Cloudflare.`,['Turn off VPN and iCloud Private Relay for this test.','Compare next to the router, usual spot and mobile data to locate the cause.','If WiFi is high even next to the router, ask Inwi to check the line.']);
+ if(d&&Object.values(d).some(v=>v.fail>1))add(4,'DNS request failures','Some DNS lookups through Safari failed.',['Settings > Wi-Fi > ⓘ > Configure DNS > Manual.','Add 1.1.1.1 and 1.0.0.1, save, then retest.','To undo, choose Automatic.']);
+ return L.sort((a,b)=>a.p-b.p)}
+function source(){const h=load(),get=w=>[...h].reverse().find(x=>x.where==w&&Date.now()-x.t<36e5),n=get('Next to the router'),u=get('My usual gaming spot'),m=get('Mobile data (WiFi off)');
+ const bad=x=>x.med==null||x.fail>1||x.jit>15||x.med>100;let t='Scan next to the router and at your usual spot (change the selector above) within one hour. Add a mobile data scan for comparison.';
+ if(n&&u){if(!bad(n)&&bad(u))t='Likely WiFi coverage or interference: the connection is fine near the router and poor at your spot.';
+ else if(bad(n)&&bad(u))t=m&&!bad(m)?'Likely the router or Inwi line: WiFi is poor even close up while mobile data is fine.':'Poor in both places. It could be the router, the Inwi line or the test server. A mobile data scan helps separate these.';
+ else if(!bad(n)&&!bad(u))t='Both WiFi scans look stable. If Free Fire still lags, the game server or its route may be the cause.';else t='Results are mixed. Repeat both scans.'}
+ return card('Where is the problem?',`<p>${t}</p><small>This is an estimate from comparing your scans.</small>`)}
+async function scan(){const before=last,a=await sample(40),s=stats(a),d=await dnsTest(),where=$('where').value,L=issues(s,d);last={...s,where};save({...last,t:Date.now(),type:'scan'});
+ let cmp='';if(before&&before.where==where&&before.med!=null&&s.med!=null){const dm=s.med-before.med,dj=s.jit-before.jit,df=s.fail-before.fail;
+  const better=dm<-10||dj<-5||df<-2,worse=dm>10||dj>5||df>2;
+  cmp=card('Compared with your last scan',row('Latency',f(before.med)+' to '+f(s.med))+row('Jitter',f(before.jit)+' to '+f(s.jit))+row('Failed',before.fail.toFixed(1)+'% to '+s.fail.toFixed(1)+'%')+`<p>${better&&!worse?'Measured better in this run. Scan again to confirm it holds.':worse&&!better?'Measured worse. Undo your last change.':'No clear change.'}</p>`,worse?'warn':'ok')}
+ show(cmp+card('Smart assistant',L.length?`<p>Start with: <b>${L[0].h}</b>. Change one thing, then tap Scan again.</p>`:'<p>No problem crossed the thresholds in this short test. That does not rule out occasional lag.</p>',L.length?'warn':'ok')+L.map((i,n)=>card(`${n+1}. ${i.h}`,`<p>${i.why}</p>${ol(i.steps)}<button data-a="scan">I did this, retest</button>`,i.p<2?'bad':'warn')).join('')+card('Measurements',table(s))+dnsHtml(d)+source()+card('Not measurable from Safari','<p>WiFi signal strength, channel, interference, true packet loss and gateway ping. See the Router guide for manual checks.</p>')+'<button id="copy">Copy report to ask an AI</button>');
+ $('copy').onclick=()=>navigator.clipboard.writeText(`iPhone 11, Inwi, ZTE H288A 5GHz. Location: ${where}. Safari HTTPS tests: median ${f(s.med)}, jitter ${f(s.jit)}, failed ${s.fail.toFixed(1)}%, spikes ${s.spikes}. What should I do first?`).then(()=>$('copy').textContent='Report copied').catch(()=>$('copy').textContent='Copy failed')}
+async function speed(){state('Download test');let bytes=0;const t0=performance.now();let down=null,up=null,err='';
+ try{while(performance.now()-t0<8000&&bytes<1e8){const c=new AbortController(),tm=setTimeout(()=>c.abort(),12000),r=await fetch(CF+'__down?bytes=10000000&r='+Math.random(),{cache:'no-store',signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);const rd=r.body.getReader();for(;;){const{done,value}=await rd.read();if(done)break;bytes+=value.length;$('live').textContent=(bytes*8/(performance.now()-t0)/1000).toFixed(1);if(performance.now()-t0>8000){rd.cancel();break}}clearTimeout(tm)}down=bytes*8/(performance.now()-t0)/1000}catch(e){err+='Download failed: '+e.message+'. '}
+ state('Upload test');try{const body='0'.repeat(1e6);let n=0;const s=performance.now();while(n<10&&performance.now()-s<8000){await timed(CF+'__up',{method:'POST',body},15000);n++}up=n*8e6/(performance.now()-s)/1000}catch(e){err+='Upload failed: '+e.message}
+ const m=v=>v==null?'no data':v.toFixed(1)+' Mbps';if(down||up)save({t:Date.now(),type:'speed',where:$('where').value,down,up});$('live').textContent='--';
+ show(card('Speed test',row('Download',m(down))+row('Upload (approximate)',m(up))+`<p>${err}</p><small>Single connection to Cloudflare, so it may read lower than your line's maximum. Uses up to about 110 MB of data.</small>`))}
+function history(){const h=load();show(card('Latency by scan','<canvas id="h" width="600" height="220"></canvas>'+(h.length?[...h].reverse().map(x=>row(`<small>${new Date(x.t).toLocaleString()}<br>${x.where}</small>`,x.type=='speed'?`${x.down?.toFixed(1)??'?'} / ${x.up?.toFixed(1)??'?'} Mbps`:`${f(x.med)}, jitter ${f(x.jit)}`)).join(''):'<p>No tests yet. Tap Scan my WiFi.</p>'))+'<button data-a="clear">Delete history</button>');draw(h.filter(x=>x.type=='scan').map(x=>x.med),'h','#3da5ff')}
+function game(){show(card('Free Fire check','<p>Safari pauses this page while you play, so it cannot watch a match on the same iPhone. Run a check of about 1 minute just before and after, or leave it open on a second phone on the same WiFi during the match.</p><button class="main" data-a="monitor">Start 1 minute check</button>')+card('Before a match',ol(['Turn off Low Power Mode, Low Data Mode and VPN.','Stop downloads and streaming on other devices.','Play near the router, on 5GHz.','Turn on a Focus so notifications do not interrupt.','Watch the ping shown inside Free Fire. It is the real figure for the game server.']))+card('Reading the result','<p>High in-game ping while these tests are stable points to the game server or route, not your WiFi. DNS changes will not fix in-match spikes.</p>'))}
+async function monitorRun(){const s=stats(await sample(120));save({...s,t:Date.now(),type:'scan',where:$('where').value});last={...s,where:$('where').value};show(card(s.jit>15||s.spikes>3||s.fail>1?'Unstable for gaming':'Stable during this check',table(s),s.jit>15||s.fail>1?'warn':'ok')+source())}
+function router(){show(card('Gateway check','<p>Open the router page. A secure web page cannot test this address itself.</p><a class="btn" href="http://192.168.1.1" target="_blank">Open 192.168.1.1</a><small>Loads: your iPhone reaches the router. Does not load: check WiFi, and turn VPN off.</small>')
++card('ZTE H288A suggested settings','<p><small>Starting points, not measured results. Menu names vary by firmware. Screenshot each page before changing it.</small></p>'+row('5GHz channel','36, 40, 44 or 48')+row('Channel width','40 MHz for stability; try 80')+row('Transmit power','100% / High')+row('Security','WPA2-PSK (AES) or WPA2/WPA3')+row('WPS','Off')+row('Band steering','Off, separate 2.4/5G names')+row('DHCP','Leave on')+row('MTU','Leave as set by Inwi')+row('DNS','1.1.1.1, 1.0.0.1'))
++card('How to apply',ol(['Log in with the details on the router label.','Look for WLAN, then the 5GHz settings.','Change one setting, save, reconnect and scan again.','Change the default admin password.','If DNS is locked on the router, set it on iPhone: Settings > Wi-Fi > ⓘ > Configure DNS.','Change MTU only if some sites or apps never load, and ask Inwi for the correct value first.']))
++card('Check signal and channels',ol(['Install Apple’s AirPort Utility from the App Store.','In iPhone Settings, find AirPort Utility and turn on Wi-Fi Scanner.','Scan in the app. RSSI closer to 0 is stronger: -60 is good, below -70 is weak.','Pick a channel that few strong networks use.'])))}
+async function act(a){if(a=='history')return history();if(a=='router')return router();if(a=='game')return game();if(a=='clear'){mem=[];try{localStorage.removeItem('inwi')}catch(e){}return history()}
+ if(a=='fix'&&last)a='scan';if(a=='fix')a='scan';if(busy)return;busy=true;document.body.className='busy';document.querySelectorAll('button[data-a]').forEach(b=>b.disabled=true);
+ try{if(a=='scan')await scan();else if(a=='dns')show(dnsHtml(await dnsTest()));else if(a=='speed')await speed();else if(a=='monitor')await monitorRun();state('Done')}
+ catch(e){state('Test not completed');show(card('Test not completed',`<p>${e.message}</p>`,'bad'))}
+ busy=false;document.body.className='';document.querySelectorAll('button[data-a]').forEach(b=>b.disabled=false)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)act(b.dataset.a)});
+addEventListener('offline',()=>{state('Offline: connection interrupted');$('dot').style.background='var(--r)'});
+addEventListener('online',()=>{state('Back online');$('dot').style.background='var(--g)'});
+</script></body></html>
